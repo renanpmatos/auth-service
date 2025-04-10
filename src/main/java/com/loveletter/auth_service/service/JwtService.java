@@ -3,6 +3,7 @@ package com.loveletter.auth_service.service;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import java.security.Key;
@@ -18,39 +19,44 @@ public class JwtService {
     @Value("${jwt.expiration}")
     private long jwtExpirationMs;
 
-    // Chave secreta convertida em formato de criptografia HMAC-SHA
+    // Converte a chave em formato HMAC-SHA
     private Key getSignInKey() {
         return Keys.hmacShaKeyFor(jwtSecret.getBytes());
     }
 
-    // Gera o token com base no email do usuário
-    public String generateToken(String email) {
+    // Gera o token usando o ID do usuário como "sub" e e-mail como claim adicional
+    public String generateToken(String userId, String email) {
         return Jwts.builder()
-                .setSubject(email)
+                .setSubject(userId)
+                .claim("email", email)
                 .setIssuedAt(new Date())
                 .setExpiration(new Date(System.currentTimeMillis() + jwtExpirationMs))
                 .signWith(getSignInKey(), SignatureAlgorithm.HS256)
                 .compact();
     }
 
-    // Extrai qualquer informação do token com função customizada
+    // Extrai qualquer claim personalizada
     public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
         final Claims claims = extractAllClaims(token);
         return claimsResolver.apply(claims);
     }
 
-    // Extrai o email (subject) do token
-    public String extractEmail(String token) {
+    // Extrai o ID do usuário (subject)
+    public String extractUserId(String token) {
         return extractClaim(token, Claims::getSubject);
     }
 
-    // Valida se o token é válido e não expirado
-    public boolean isTokenValid(String token, String userEmail) {
-        final String email = extractEmail(token);
-        return (email.equals(userEmail)) && !isTokenExpired(token);
+    // Extrai o e-mail armazenado nas claims
+    public String extractEmail(String token) {
+        return extractClaim(token, claims -> claims.get("email", String.class));
     }
 
-    // Verifica se expirou
+    // Verifica validade geral do token
+    public boolean isTokenValid(String token, UserDetails userDetails) {
+        final String emailFromToken = extractEmail(token);
+        return emailFromToken.equals(userDetails.getUsername()) && !isTokenExpired(token);
+    }
+
     private boolean isTokenExpired(String token) {
         return extractExpiration(token).before(new Date());
     }
